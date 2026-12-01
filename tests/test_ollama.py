@@ -13,7 +13,8 @@ async def test_chat_parses_assistant_tool_call() -> None:
         assert payload["model"] == "qwen3:4b"
         assert payload["options"]["num_ctx"] == 4096
         assert payload["options"]["num_predict"] == 512
-        assert payload["think"] is False
+        assert payload["stream"] is False
+        assert payload["think"] is True
         return httpx.Response(
             200,
             json={
@@ -43,6 +44,8 @@ async def test_chat_parses_assistant_tool_call() -> None:
 
     assert message.tool_calls[0].function.name == "get_current_datetime"
     assert message.thinking == "private model reasoning"
+    assert "thinking" not in message.model_dump()
+    assert "private model reasoning" not in repr(message)
 
 
 @pytest.mark.asyncio

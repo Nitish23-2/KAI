@@ -66,6 +66,18 @@ loads those still-existing memory records; deleting a memory does not restore
 its content. This records available context, not a provable causal explanation
 of model behavior.
 
+The Ollama chat request enables Qwen3 thinking mode. Ollama returns the
+model's private reasoning in the separate `message.thinking` field and its
+user-facing answer in `message.content`. KAI excludes `thinking` from model
+representations, logs, persistence, tool arguments, and subsequent requests.
+Before saving or using assistant `content`, the engine rejects unexpected or
+incomplete thinking markers and empty final answers; it does not guess which
+part of marker-contaminated text is safe to show. Previously stored assistant
+messages containing such markers are rejected from new model context rather
+than replayed. Historical search results retain their source role so only
+assistant snippets are redacted; conversation retrieval preserves user
+content and tool-call metadata. Malformed history-tool results fail closed.
+
 Memory categories are `user_preference`, `personal_profile`,
 `education_work`, `project`, `workflow`, and `explicit_fact`. Create, update,
 and delete tools require terminal approval. KAI must not infer or persist
@@ -83,6 +95,15 @@ indeterminate, failed, or timed-out decision denies execution. Approval is
 requested again for each tool invocation.
 The website tool accepts only HTTP(S) URLs and requires approval before
 launching a browser; memory changes also require approval.
+
+Windows capability configuration is opt-in through the absolute
+`KAI_WINDOWS_CONFIG_PATH` setting. Its local JSON file contains versioned,
+exact executable paths and approved directory roots; configured paths are
+rejected if their existing components contain symlinks or Windows reparse
+points. Root-relative paths receive traversal and containment checks, but
+ordinary path-based checks are not race-free against concurrent local
+filesystem changes. Future operations must assume configured directories are
+trusted and fail closed when link/reparse-point checks are unavailable.
 
 Tool results use a common status envelope: `succeeded`, `denied`,
 `validation_failure`, `timeout`, or `execution_failure`. Synchronous handlers

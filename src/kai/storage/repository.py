@@ -423,8 +423,11 @@ class Repository:
             if self.database.fts5_available:
                 rows = connection.execute(
                     """
-                    SELECT conversation_id, content, bm25(conversation_fts) AS rank
+                    SELECT conversation_fts.conversation_id,
+                           conversation_fts.content, m.role,
+                           bm25(conversation_fts) AS rank
                     FROM conversation_fts
+                    JOIN messages AS m ON m.id = conversation_fts.rowid
                     WHERE conversation_fts MATCH ?
                     ORDER BY rank
                     LIMIT ?
@@ -437,7 +440,7 @@ class Repository:
                 )
                 rows = connection.execute(
                     f"""
-                    SELECT m.conversation_id, m.content, 0 AS rank
+                    SELECT m.conversation_id, m.content, m.role, 0 AS rank
                     FROM messages m WHERE {conditions}
                     ORDER BY m.id DESC LIMIT ?
                     """,
@@ -446,11 +449,13 @@ class Repository:
 
             unique_ids: list[str] = []
             snippets: dict[str, str] = {}
+            snippet_roles: dict[str, str] = {}
             for row in rows:
                 conversation_id = row["conversation_id"]
                 if conversation_id not in snippets:
                     unique_ids.append(conversation_id)
                     snippets[conversation_id] = row["content"][:400]
+                    snippet_roles[conversation_id] = row["role"]
                 if len(unique_ids) >= limit:
                     break
             if not unique_ids:
@@ -465,7 +470,11 @@ class Repository:
             ).fetchall()
         by_id = {row["id"]: dict(row) for row in conversations}
         return [
-            {**by_id[conversation_id], "snippet": snippets[conversation_id]}
+            {
+                **by_id[conversation_id],
+                "snippet": snippets[conversation_id],
+                "_snippet_role": snippet_roles[conversation_id],
+            }
             for conversation_id in unique_ids
             if conversation_id in by_id
         ]

@@ -1,5 +1,8 @@
 import json
 
+from kai.ai.ollama import OllamaMessage
+from kai.config import Settings
+from kai.interfaces import cli
 from kai.interfaces.cli import _confirm_action
 from kai.tools.registry import ApprovalRequest, ToolRisk
 
@@ -39,3 +42,40 @@ def test_approval_prompt_defaults_to_deny(monkeypatch) -> None:
     )
 
     assert not approved
+
+
+def test_cli_prints_final_content_but_never_separate_thinking(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    private_thought = "private-cli-thinking-sentinel"
+
+    class FakeSettings:
+        @classmethod
+        def from_env(cls):
+            return Settings(database_path=tmp_path / "kai.db")
+
+    class FakeOllamaClient:
+        def __init__(self, *args):
+            pass
+
+        async def ensure_model_available(self):
+            return None
+
+        async def chat(self, messages, tools):
+            return OllamaMessage(
+                role="assistant",
+                content="Hello from KAI.",
+                thinking=private_thought,
+            )
+
+    user_inputs = iter(["Hi", "/exit"])
+    monkeypatch.setattr(cli, "Settings", FakeSettings)
+    monkeypatch.setattr(cli, "OllamaClient", FakeOllamaClient)
+    monkeypatch.setattr("builtins.input", lambda _: next(user_inputs))
+
+    exit_code = cli.asyncio.run(cli._run())
+
+    output = capsys.readouterr().out
+    assert exit_code == 0
+    assert "Hello from KAI." in output
+    assert private_thought not in output

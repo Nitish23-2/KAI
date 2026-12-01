@@ -17,7 +17,7 @@ class OllamaToolCall(BaseModel):
 class OllamaMessage(BaseModel):
     role: str
     content: str = ""
-    thinking: str = ""
+    thinking: str = Field(default="", exclude=True, repr=False)
     tool_calls: list[OllamaToolCall] = Field(default_factory=list)
 
 
@@ -111,7 +111,7 @@ class OllamaClient:
                 "messages": messages,
                 "tools": tools,
                 "stream": False,
-                "think": False,
+                "think": True,
                 "options": {
                     "num_ctx": self.context_size,
                     "num_predict": 512,

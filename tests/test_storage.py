@@ -181,6 +181,21 @@ def test_conversation_search_finds_previous_discussion(repository) -> None:
 
     assert results[0]["id"] == conversation_id
     assert "FTS5" in results[0]["snippet"]
+    assert results[0]["_snippet_role"] == "user"
+
+
+def test_conversation_search_identifies_assistant_snippets(repository) -> None:
+    conversation_id = repository.create_conversation("Earlier answer")
+    repository.add_message(
+        conversation_id,
+        "assistant",
+        "The unique assistantsearchterm appears in this answer.",
+    )
+
+    results = repository.search_conversations("assistantsearchterm")
+
+    assert results[0]["id"] == conversation_id
+    assert results[0]["_snippet_role"] == "assistant"
 
 
 def test_archived_conversation_keeps_searchable_tool_call_history(

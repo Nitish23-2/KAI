@@ -11,6 +11,7 @@ class Settings:
     max_tool_rounds: int = 5
     request_timeout_seconds: float = 120.0
     context_size: int = 4096
+    windows_config_path: Path | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -43,12 +44,25 @@ class Settings:
         if not model:
             raise ValueError("KAI_MODEL cannot be empty.")
 
+        windows_config_value = os.getenv("KAI_WINDOWS_CONFIG_PATH", "").strip()
+        windows_config_path = (
+            Path(windows_config_value).expanduser()
+            if windows_config_value
+            else None
+        )
+        if (
+            windows_config_path is not None
+            and not windows_config_path.is_absolute()
+        ):
+            raise ValueError("KAI_WINDOWS_CONFIG_PATH must be an absolute path.")
+
         return cls(
             ollama_url=ollama_url,
             model=model,
             database_path=Path(
                 os.getenv("KAI_DATABASE_PATH", "data/kai.db")
             ).expanduser(),
+            windows_config_path=windows_config_path,
             max_tool_rounds=max_tool_rounds,
             request_timeout_seconds=request_timeout,
             context_size=context_size,

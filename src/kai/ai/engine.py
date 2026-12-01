@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from kai.ai.ollama import OllamaClient, OllamaError, OllamaMessage
 from kai.storage.repository import Repository
-from kai.tools.registry import ApprovalCallback, ToolRegistry
+from kai.tools.registry import ApprovalCallback, ToolRegistry, ToolStatus
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,147 @@ Do not request or imply arbitrary code or terminal execution."""
 
 MAX_PRIOR_HISTORY_CHARS = 8000
 MAX_PRIOR_HISTORY_TURNS = 5
+
+
+def _contains_thinking_marker(content: str) -> bool:
+    lowered = content.casefold()
+    index = 0
+    while index < len(lowered):
+        if lowered[index] != "<":
+            index += 1
+            continue
+
+        marker_start = index + 1
+        if marker_start < len(lowered) and lowered[marker_start] == "/":
+            marker_start += 1
+        if lowered[marker_start : marker_start + 5] != "think":
+            index += 1
+            continue
+
+        marker_end = marker_start + 5
+        if (
+            marker_end == len(lowered)
+            or lowered[marker_end] in {">", "/"}
+            or lowered[marker_end].isspace()
+        ):
+            return True
+        index += 1
+    return False
+
+
+def _validated_assistant_content(message: OllamaMessage) -> str:
+    content = message.content
+    if _contains_thinking_marker(content):
+        raise OllamaError(
+            "Ollama returned assistant content containing unexpected "
+            "thinking markers."
+        )
+    if not message.tool_calls and not content.strip():
+        raise OllamaError("Ollama returned an empty assistant response.")
+    return content
+
+
+def _safe_historical_tool_result(tool_name: str, content: str) -> str:
+    if tool_name not in {"search_conversations", "get_conversation"}:
+        return content
+
+    try:
+        execution = json.loads(content)
+    except json.JSONDecodeError as exc:
+        raise OllamaError(
+            "Conversation history tool returned an invalid result."
+        ) from exc
+    if not isinstance(execution, dict):
+        raise OllamaError(
+            "Conversation history tool returned an invalid result."
+        )
+    if execution.get("tool") != tool_name:
+        raise OllamaError(
+            "Conversation history tool returned an invalid result."
+        )
+    valid_statuses = {status.value for status in ToolStatus}
+    status = execution.get("status")
+    if status not in valid_statuses:
+        raise OllamaError(
+            "Conversation history tool returned an invalid result."
+        )
+    if status != ToolStatus.SUCCEEDED.value:
+        if "result" in execution or "error" not in execution:
+            raise OllamaError(
+                "Conversation history tool returned an invalid result."
+            )
+        return content
+
+    result = execution.get("result")
+    if "result" not in execution or "error" in execution:
+        raise OllamaError(
+            "Conversation history tool returned an invalid result."
+        )
+    changed = False
+    omission = (
+        "[Historical content omitted due to invalid "
+        "thinking markers.]"
+    )
+    if tool_name == "search_conversations":
+        if not isinstance(result, list):
+            raise OllamaError(
+                "Conversation history tool returned an invalid result."
+            )
+        for item in result:
+            if not isinstance(item, dict) or not isinstance(
+                item.get("snippet"), str
+            ):
+                raise OllamaError(
+                    "Conversation history tool returned an invalid result."
+                )
+            snippet_role = item.pop("_snippet_role", None)
+            if snippet_role not in {"assistant", "tool", "user"}:
+                raise OllamaError(
+                    "Conversation history tool returned an invalid result."
+                )
+            changed = True
+            if (
+                snippet_role == "assistant"
+                and _contains_thinking_marker(item["snippet"])
+            ):
+                item["snippet"] = omission
+    else:
+        if not isinstance(result, dict):
+            raise OllamaError(
+                "Conversation history tool returned an invalid result."
+            )
+        messages = result.get("messages")
+        if (
+            messages is None
+            and set(result) == {"error"}
+            and isinstance(result.get("error"), str)
+        ):
+            return content
+        if not isinstance(messages, list):
+            raise OllamaError(
+                "Conversation history tool returned an invalid result."
+            )
+        for message in messages:
+            if (
+                not isinstance(message, dict)
+                or message.get("role") not in {"assistant", "tool", "user"}
+                or not isinstance(message.get("content"), str)
+            ):
+                raise OllamaError(
+                    "Conversation history tool returned an invalid result."
+                )
+            if (
+                message["role"] == "assistant"
+                and _contains_thinking_marker(message["content"])
+            ):
+                message["content"] = omission
+                changed = True
+
+    if not changed:
+        return content
+    return json.dumps(
+        execution, ensure_ascii=True, sort_keys=True, separators=(",", ":")
+    )
 
 
 def _memory_context(
@@ -100,6 +241,16 @@ def _track_memory_tool_result(
 def _bounded_history(
     stored_messages: list[dict[str, Any]],
 ) -> list[dict[str, Any]]:
+    if any(
+        message["role"] == "assistant"
+        and _contains_thinking_marker(message.get("content", ""))
+        for message in stored_messages
+    ):
+        raise OllamaError(
+            "Saved assistant history contains unexpected thinking markers; "
+            "it was not sent to Ollama."
+        )
+
     turns: list[list[dict[str, Any]]] = []
     for stored_message in stored_messages:
         message = {
@@ -280,6 +431,10 @@ class AssistantEngine:
             for memory_id in prior_memory_ids
             if (memory := self.repository.get_memory(memory_id)) is not None
         ]
+        history_messages = _bounded_history(
+            self.repository.get_messages(conversation_id)
+            + [{"role": "user", "content": user_text}]
+        )
         self.repository.add_message(conversation_id, "user", user_text)
         relevant_memories = self.repository.search_memories(user_text, limit=5)
         context_memories = {
@@ -309,25 +464,25 @@ class AssistantEngine:
                 ),
             },
         ]
-        messages.extend(
-            _bounded_history(self.repository.get_messages(conversation_id))
-        )
+        messages.extend(history_messages)
+        messages.append({"role": "user", "content": user_text})
         tool_schemas = self.registry.schemas(_tools_for_request(user_text))
         tool_call_count = 0
 
         for tool_round in range(self.max_tool_rounds + 1):
             assistant_message = await self.client.chat(messages, tool_schemas)
             calls = assistant_message.tool_calls
+            assistant_content = _validated_assistant_content(assistant_message)
             if not calls:
                 self.repository.add_message(
                     conversation_id,
                     "assistant",
-                    assistant_message.content,
+                    assistant_content,
                     memory_ids=[
                         memory["id"] for memory in context_memories.values()
                     ],
                 )
-                return assistant_message.content
+                return assistant_content
             if tool_round == self.max_tool_rounds:
                 raise OllamaError(
                     "The model exceeded the configured tool-call limit "
@@ -351,13 +506,13 @@ class AssistantEngine:
             self.repository.add_message(
                 conversation_id,
                 "assistant",
-                assistant_message.content,
+                assistant_content,
                 tool_calls=serialized_calls,
             )
             messages.append(
                 {
                     "role": "assistant",
-                    "content": assistant_message.content,
+                    "content": assistant_content,
                     "tool_calls": serialized_calls,
                 }
             )
@@ -380,13 +535,15 @@ class AssistantEngine:
                     "role": "tool",
                     "name": result.name,
                     "tool_call_id": call_id,
-                    "content": result.content,
+                    "content": _safe_historical_tool_result(
+                        result.name, result.content
+                    ),
                 }
                 messages.append(tool_message)
                 self.repository.add_message(
                     conversation_id,
                     "tool",
-                    result.content,
+                    tool_message["content"],
                     tool_name=result.name,
                     tool_call_id=call_id,
                 )
