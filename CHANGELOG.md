@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.3.2 - Safe Windows application and file operations
+
+- Added allowlisted Windows application launching (`launch_application`) using
+  `shell=False` and validated exact `.exe` paths.
+- Added scoped, root-relative filesystem tools (`list_directory`,
+  `read_text_file`, `create_file`, `create_folder`, `open_file`, `copy_file`,
+  `move_file`, `rename_file`) with no-overwrite semantics and symlink/reparse
+  checks.
+- Wired opt-in `KAI_WINDOWS_CONFIG_PATH` loading into the CLI (failing closed
+  on invalid config) and intent-based tool exposure in the engine.
+- Added unit tests for Windows application launching, scoped file operations,
+  CLI config validation, and engine tool selection.
+
 ## 0.3.1 - Tool execution and permission contracts
 
 - Added required risk and approval metadata for every registered tool.

@@ -11,6 +11,8 @@ from kai.storage.database import Database
 from kai.storage.repository import Repository
 from kai.tools.builtin import register_builtin_tools
 from kai.tools.registry import ApprovalRequest, ToolRegistry
+from kai.tools.windows import register_windows_tools
+from kai.windows.config import WindowsConfigError, load_windows_config
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,14 @@ async def _run() -> int:
         return 1
     registry = ToolRegistry()
     register_builtin_tools(registry, repository)
+    if settings.windows_config_path is not None:
+        try:
+            windows_config = load_windows_config(settings.windows_config_path)
+        except WindowsConfigError as exc:
+            logger.error("Invalid Windows configuration: %s", exc)
+            print(f"Cannot load Windows configuration: {exc}")
+            return 2
+        register_windows_tools(registry, windows_config)
     client = OllamaClient(
         settings.ollama_url,
         settings.model,

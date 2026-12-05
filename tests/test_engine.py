@@ -40,6 +40,12 @@ def test_tool_schemas_are_limited_to_user_intent() -> None:
         "get_conversation",
     }
     assert _tools_for_request("What is 2 + 2?") == set()
+    assert "launch_application" in _tools_for_request(
+        "Launch my editor application."
+    )
+    assert {"list_directory", "read_text_file"}.issubset(
+        _tools_for_request("List files in my documents folder.")
+    )
 
 
 class FakeOllamaClient:

@@ -79,3 +79,25 @@ def test_cli_prints_final_content_but_never_separate_thinking(
     assert exit_code == 0
     assert "Hello from KAI." in output
     assert private_thought not in output
+
+
+def test_cli_fails_closed_on_invalid_windows_config(
+    tmp_path, monkeypatch, capsys
+) -> None:
+    bad_config = tmp_path / "bad_windows.json"
+    bad_config.write_text('{"version": 2}', encoding="utf-8")
+
+    class FakeSettings:
+        @classmethod
+        def from_env(cls):
+            return Settings(
+                database_path=tmp_path / "kai.db",
+                windows_config_path=bad_config,
+            )
+
+    monkeypatch.setattr(cli, "Settings", FakeSettings)
+    exit_code = cli.asyncio.run(cli._run())
+
+    output = capsys.readouterr().out
+    assert exit_code == 2
+    assert "Cannot load Windows configuration" in output

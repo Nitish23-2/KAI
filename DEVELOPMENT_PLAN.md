@@ -37,18 +37,17 @@
 
 ## Next phases
 
-1. **Service boundary:** add FastAPI health/chat endpoints and a desktop-ready
-   API only when a second interface needs them.
-2. **v0.3 computer intelligence:** tool execution and permission contracts are
-   complete in 0.3.1. Next implement allowlisted Windows app and scoped file
-   operations (0.3.2), then isolated read-only Playwright browser tools (0.3.3).
-   Browser and UI automation dependencies remain optional.
-3. **Memory improvements:** evaluate richer multilingual/semantic retrieval
-   only if lexical search is insufficient; keep automatic extraction opt-in.
-4. **Computer automation:** add Playwright behind a constrained browser tool
-   with explicit confirmation for submissions, downloads, and other impactful
-   actions.
-5. **Voice and proactive tasks:** evaluate CPU-friendly speech components and
-   an opt-in scheduler after core interactions are dependable.
-6. **Cross-device access:** define authentication and encrypted transport
-   before exposing any service outside the local machine.
+1. **Service boundary & UI (v0.4):** add FastAPI streaming chat/approval
+   endpoints and a React/TypeScript UI so KAI no longer depends on terminal
+   `input()`.
+2. **Voice interaction (v0.5):** add local `"Hey KAI"` wake-word activation,
+   `faster-whisper` STT, and interruptible `Piper` TTS on CPU.
+3. **Browser intelligence (v0.6):** add Playwright (isolated + dedicated headed
+   profile), SSRF guard, AXTree extraction, YouTube Music playback, and
+   approval-gated LinkedIn/Naukri/Internshala job workflows.
+4. **Gmail & proactive assistant (v0.7–v0.8):** add OAuth Gmail drafting/reading
+   and opt-in scheduled briefings.
+5. **Completed v0.3.2:** allowlisted Windows app launching and scoped file
+   operations (`launch_application`, `list_directory`, `read_text_file`,
+   `create_file`, `create_folder`, `open_file`, `copy_file`, `move_file`,
+   `rename_file`).

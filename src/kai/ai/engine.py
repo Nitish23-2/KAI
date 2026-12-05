@@ -393,6 +393,46 @@ def _tools_for_request(user_text: str) -> set[str]:
             {"list_conversations", "search_conversations", "get_conversation"}
         )
 
+    if words.intersection(
+        {"launch", "open", "start", "run", "app", "application", "program"}
+    ):
+        selected.add("launch_application")
+
+    if words.intersection(
+        {
+            "file",
+            "files",
+            "folder",
+            "folders",
+            "directory",
+            "directories",
+            "dir",
+            "list",
+            "read",
+            "text",
+            "resume",
+            "document",
+            "documents",
+            "create",
+            "copy",
+            "move",
+            "rename",
+            "open",
+        }
+    ):
+        selected.update(
+            {
+                "list_directory",
+                "read_text_file",
+                "create_file",
+                "create_folder",
+                "open_file",
+                "copy_file",
+                "move_file",
+                "rename_file",
+            }
+        )
+
     return selected
 
 

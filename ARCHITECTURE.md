@@ -29,6 +29,10 @@ Repository ---- SQLite conversations, messages, memories, FTS5 indexes
   bounds tool execution.
 - `tools/builtin.py`: implements local time, website opening, structured memory
   operations, and historical conversation lookup.
+- `tools/windows.py` and `windows/`: opt-in allowlisted Windows application
+  launching (`launch_application`) and scoped root-relative file operations
+  (`list_directory`, `read_text_file`, `create_file`, `create_folder`,
+  `open_file`, `copy_file`, `move_file`, `rename_file`).
 - `storage/database.py` and `storage/repository.py`: create/migrate the SQLite
   schema and persist conversations, messages, and memories.
 - `config.py` and `logging_config.py`: validate environment configuration and

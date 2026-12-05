@@ -66,8 +66,9 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for schema and retrieval details,
 Tool execution has bounded deadlines and standardized result statuses. If a
 handler exceeds its deadline, KAI reports that it may still be running rather
 than claiming it was cancelled. Approval must explicitly return `True` and is
-requested again for each invocation. Browser and Windows automation are not
-part of this milestone.
+requested again for each invocation. Browser and full Windows UI automation are not part of this milestone; opt-in
+allowlisted Windows app launching and scoped file operations are available via
+`KAI_WINDOWS_CONFIG_PATH`.
 
 ## Tests
 
