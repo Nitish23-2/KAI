@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 - Service core, streaming, and desktop/web UI
+
+- Added FastAPI + WebSocket service boundary (`kai.interfaces.server`) with
+  REST endpoints for conversations, memories, health, and async approvals.
+- Added `ApprovalManager` (`kai.tools.approvals`) for non-terminal UI/voice
+  approval cards with bounded timeouts and fail-closed semantics.
+- Added streaming Ollama chat (`OllamaClient.chat_stream`) and engine streaming
+  (`AssistantEngine.respond_stream`) with thinking-marker isolation.
+- Added `LoopGuard` (`kai.ai.loop_guard`) to block repeated identical or
+  ping-pong tool-call loops.
+- Added a dark-mode Web/Desktop UI (`kai-ui`) with streaming chat, conversation
+  management, memory inspector, and interactive approval cards.
+
 ## 0.3.2 - Safe Windows application and file operations
 
 - Added allowlisted Windows application launching (`launch_application`) using

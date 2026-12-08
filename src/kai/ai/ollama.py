@@ -1,4 +1,5 @@
-from typing import Any
+import json
+from typing import Any, Awaitable, Callable
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -124,3 +125,88 @@ class OllamaClient:
             raise OllamaError(
                 "Ollama returned a malformed chat response."
             ) from exc
+
+    async def chat_stream(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        on_token: Callable[[str], Awaitable[None] | None] | None = None,
+    ) -> OllamaMessage:
+        """Stream an Ollama chat response, forwarding content deltas only."""
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "tools": tools,
+            "stream": True,
+            "think": True,
+            "options": {
+                "num_ctx": self.context_size,
+                "num_predict": 512,
+            },
+        }
+        content_parts: list[str] = []
+        tool_calls: list[OllamaToolCall] = []
+        role = "assistant"
+
+        try:
+            async with httpx.AsyncClient(
+                timeout=self.timeout_seconds, transport=self.transport
+            ) as client:
+                async with client.stream(
+                    "POST", f"{self.base_url}/api/chat", json=payload
+                ) as response:
+                    response.raise_for_status()
+                    async for line in response.aiter_lines():
+                        if not line.strip():
+                            continue
+                        chunk = json.loads(line)
+                        if not isinstance(chunk, dict):
+                            raise OllamaError(
+                                "Ollama returned an unexpected stream chunk."
+                            )
+                        msg = chunk.get("message")
+                        if not isinstance(msg, dict):
+                            continue
+                        if isinstance(msg.get("role"), str):
+                            role = msg["role"]
+                        delta = msg.get("content")
+                        if isinstance(delta, str) and delta:
+                            content_parts.append(delta)
+                            if on_token is not None:
+                                maybe = on_token(delta)
+                                if maybe is not None:
+                                    await maybe
+                        raw_calls = msg.get("tool_calls")
+                        if isinstance(raw_calls, list) and raw_calls:
+                            for raw_call in raw_calls:
+                                tool_calls.append(
+                                    OllamaToolCall.model_validate(raw_call)
+                                )
+        except OllamaError:
+            raise
+        except httpx.TimeoutException as exc:
+            raise OllamaError(
+                f"Ollama request timed out after {self.timeout_seconds:g}s. "
+                "Check whether Ollama is running or increase "
+                "KAI_REQUEST_TIMEOUT_SECONDS."
+            ) from exc
+        except httpx.HTTPStatusError as exc:
+            detail = exc.response.text[:500]
+            raise OllamaError(
+                f"Ollama returned HTTP {exc.response.status_code}: {detail}"
+            ) from exc
+        except httpx.RequestError as exc:
+            raise OllamaError(
+                f"Could not connect to Ollama at {self.base_url}. "
+                "Start Ollama and verify KAI_OLLAMA_URL."
+            ) from exc
+        except (ValueError, ValidationError) as exc:
+            raise OllamaError(
+                "Ollama returned a malformed streaming chat response."
+            ) from exc
+
+        return OllamaMessage(
+            role=role,
+            content="".join(content_parts),
+            tool_calls=tool_calls,
+        )

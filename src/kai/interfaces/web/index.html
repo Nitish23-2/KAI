@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KAI — Personal AI Assistant</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <div class="brand-name">KAI</div>
+          <div class="brand-sub">Local Personal Assistant</div>
+        </div>
+      </div>
+
+      <button id="new-chat-btn" class="primary-btn" type="button">+ New Chat</button>
+
+      <div class="sidebar-tabs">
+        <button id="tab-chats" class="tab-btn active" type="button">Chats</button>
+        <button id="tab-memories" class="tab-btn" type="button">Memories</button>
+      </div>
+
+      <div id="chats-panel" class="sidebar-panel">
+        <label class="toggle-row">
+          <input id="show-archived" type="checkbox" />
+          <span>Show archived</span>
+        </label>
+        <div id="conversation-list" class="item-list"></div>
+      </div>
+
+      <div id="memories-panel" class="sidebar-panel hidden">
+        <div id="memory-list" class="item-list"></div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span id="active-title" class="active-title">New Conversation</span>
+        </div>
+        <div class="topbar-right">
+          <span id="model-badge" class="pill">model: ...</span>
+          <span id="ws-badge" class="pill status-offline">connecting</span>
+        </div>
+      </header>
+
+      <section id="messages" class="messages" aria-live="polite"></section>
+
+      <form id="chat-form" class="composer">
+        <textarea
+          id="chat-input"
+          rows="1"
+          placeholder="Message KAI... (Enter to send, Shift+Enter for newline)"
+          autocomplete="off"
+        ></textarea>
+        <button id="send-btn" class="send-btn" type="submit">Send</button>
+      </form>
+    </main>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

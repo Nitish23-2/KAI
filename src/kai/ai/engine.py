@@ -1,12 +1,16 @@
+import inspect
 import json
 import logging
 import re
-from typing import Any
+from typing import Any, Awaitable, Callable
 from uuid import uuid4
 
+from kai.ai.loop_guard import LoopGuard
 from kai.ai.ollama import OllamaClient, OllamaError, OllamaMessage
 from kai.storage.repository import Repository
 from kai.tools.registry import ApprovalCallback, ToolRegistry, ToolStatus
+
+EventCallback = Callable[[dict[str, Any]], Awaitable[None] | None]
 
 logger = logging.getLogger(__name__)
 
@@ -457,6 +461,24 @@ class AssistantEngine:
         user_text: str,
         confirm: ApprovalCallback,
     ) -> str:
+        return await self.respond_stream(
+            conversation_id, user_text, confirm, on_event=None
+        )
+
+    async def respond_stream(
+        self,
+        conversation_id: str,
+        user_text: str,
+        confirm: ApprovalCallback,
+        on_event: EventCallback | None = None,
+    ) -> str:
+        async def emit(event: dict[str, Any]) -> None:
+            if on_event is None:
+                return
+            maybe = on_event(event)
+            if inspect.isawaitable(maybe):
+                await maybe
+
         user_text = user_text.strip()
         if not user_text or len(user_text) > 10_000:
             raise ValueError("Message must contain 1 to 10000 characters.")
@@ -508,9 +530,41 @@ class AssistantEngine:
         messages.append({"role": "user", "content": user_text})
         tool_schemas = self.registry.schemas(_tools_for_request(user_text))
         tool_call_count = 0
+        loop_guard = LoopGuard()
 
         for tool_round in range(self.max_tool_rounds + 1):
-            assistant_message = await self.client.chat(messages, tool_schemas)
+            if on_event is not None and hasattr(self.client, "chat_stream"):
+                stream_buffer = ""
+                emitted_len = 0
+
+                async def handle_token(delta: str) -> None:
+                    nonlocal stream_buffer, emitted_len
+                    stream_buffer += delta
+                    if _contains_thinking_marker(stream_buffer):
+                        raise OllamaError(
+                            "Ollama returned assistant content containing "
+                            "unexpected thinking markers."
+                        )
+                    safe_end = len(stream_buffer)
+                    last_lt = stream_buffer.rfind("<")
+                    if last_lt != -1 and len(stream_buffer) - last_lt <= 8:
+                        safe_end = last_lt
+                    if safe_end > emitted_len:
+                        chunk = stream_buffer[emitted_len:safe_end]
+                        emitted_len = safe_end
+                        await emit({"type": "token", "delta": chunk})
+
+                assistant_message = await self.client.chat_stream(
+                    messages, tool_schemas, on_token=handle_token
+                )
+                if len(stream_buffer) > emitted_len and not _contains_thinking_marker(
+                    stream_buffer
+                ):
+                    await emit(
+                        {"type": "token", "delta": stream_buffer[emitted_len:]}
+                    )
+            else:
+                assistant_message = await self.client.chat(messages, tool_schemas)
             calls = assistant_message.tool_calls
             assistant_content = _validated_assistant_content(assistant_message)
             if not calls:
@@ -558,8 +612,29 @@ class AssistantEngine:
             )
 
             for call, call_id in zip(calls, call_ids):
+                loop_reason = loop_guard.check(
+                    call.function.name, call.function.arguments
+                )
+                if loop_reason is not None:
+                    raise OllamaError(loop_reason)
+                await emit(
+                    {
+                        "type": "tool_start",
+                        "tool": call.function.name,
+                        "call_id": call_id,
+                    }
+                )
                 result = await self.registry.execute(
                     call.function.name, call.function.arguments, confirm
+                )
+                await emit(
+                    {
+                        "type": "tool_result",
+                        "tool": result.name,
+                        "call_id": call_id,
+                        "status": result.status.value,
+                        "duration_ms": round(result.duration_ms, 2),
+                    }
                 )
                 if result.succeeded:
                     _track_memory_tool_result(

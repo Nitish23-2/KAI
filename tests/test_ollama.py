@@ -59,3 +59,39 @@ async def test_connection_error_has_actionable_message() -> None:
 
     with pytest.raises(OllamaError, match="Could not connect to Ollama"):
         await client.list_models()
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_isolates_thinking_and_emits_content_deltas() -> None:
+    lines = [
+        json.dumps(
+            {
+                "message": {
+                    "role": "assistant",
+                    "content": "",
+                    "thinking": "secret reasoning ",
+                }
+            }
+        ),
+        json.dumps({"message": {"role": "assistant", "content": "Hello "}}),
+        json.dumps({"message": {"role": "assistant", "content": "world!"}}),
+    ]
+    body = ("\n".join(lines) + "\n").encode("utf-8")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        assert payload["stream"] is True
+        assert payload["think"] is True
+        return httpx.Response(200, content=body)
+
+    client = OllamaClient(
+        "http://ollama.test",
+        "qwen3:4b",
+        transport=httpx.MockTransport(handler),
+    )
+    deltas: list[str] = []
+    message = await client.chat_stream([], [], on_token=deltas.append)
+
+    assert deltas == ["Hello ", "world!"]
+    assert message.content == "Hello world!"
+    assert "secret reasoning" not in message.content

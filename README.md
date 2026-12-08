@@ -23,7 +23,8 @@ py -3.11 -m venv .venv
 python -m pip install --upgrade pip
 python -m pip install -r requirements.txt
 ollama pull qwen3:4b
-kai
+kai        # terminal CLI
+kai-ui     # desktop/web UI at http://127.0.0.1:8765
 ```
 
 If `ollama` is not recognized by PowerShell, see

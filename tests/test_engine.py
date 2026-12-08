@@ -758,3 +758,18 @@ async def test_engine_rejects_empty_message(repository) -> None:
 
     with pytest.raises(ValueError, match="1 to 10000"):
         await engine.respond(conversation_id, "  ", lambda *_: False)
+
+
+def test_loop_guard_blocks_identical_and_ping_pong_calls() -> None:
+    from kai.ai.loop_guard import LoopGuard
+
+    guard = LoopGuard(max_identical_calls=2)
+    assert guard.check("list_memories", {"limit": 10}) is None
+    assert guard.check("list_memories", {"limit": 10}) is None
+    assert guard.check("list_memories", {"limit": 10}) is not None
+
+    ping_pong = LoopGuard(max_identical_calls=5)
+    assert ping_pong.check("a", {"x": 1}) is None
+    assert ping_pong.check("b", {"x": 1}) is None
+    assert ping_pong.check("a", {"x": 2}) is None
+    assert ping_pong.check("b", {"x": 2}) is not None
