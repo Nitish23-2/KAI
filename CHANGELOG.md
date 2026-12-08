@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.0 - Local voice interaction ("Hey KAI")
+
+- Added optional `[voice]` extra (`faster-whisper`, `openwakeword`,
+  `piper-tts`, `sounddevice`, `numpy`) while keeping core CLI/UI functional
+  without voice packages.
+- Added `kai.voice` (`VoiceController`, `FasterWhisperSTT`, `PiperTTS`,
+  `OpenWakeWordDetector`, `SentenceBuffer`) with wake-word listening,
+  sentence-level streaming TTS, and immediate barge-in/stop interruption.
+- Added `/api/voice/status`, `/api/voice/toggle`, `/api/voice/listen`, and
+  `/api/voice/stop` endpoints plus `voice_state` / `voice_transcript` WebSocket
+  events and UI controls.
+
 ## 0.4.0 - Service core, streaming, and desktop/web UI
 
 - Added FastAPI + WebSocket service boundary (`kai.interfaces.server`) with

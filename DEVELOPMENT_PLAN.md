@@ -40,7 +40,9 @@
 1. **Completed v0.4.0 (Service boundary & UI):** FastAPI + WebSocket service,
    streaming responses with thinking isolation, `LoopGuard`, `ApprovalManager`,
    and the `kai-ui` desktop-style web interface.
-2. **Voice interaction (v0.5):** add local `"Hey KAI"` wake-word activation,
+2. **Completed v0.5.0 (Voice interaction):** optional local `"Hey KAI"` /
+   `"Hey Jarvis"` wake-word activation, `faster-whisper` CPU STT, and
+   interruptible `Piper` TTS wired into the UI and WebSocket stream.
    `faster-whisper` STT, and interruptible `Piper` TTS on CPU.
 3. **Browser intelligence (v0.6):** add Playwright (isolated + dedicated headed
    profile), SSRF guard, AXTree extraction, YouTube Music playback, and

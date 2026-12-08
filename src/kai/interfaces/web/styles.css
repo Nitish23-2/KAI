@@ -177,6 +177,16 @@ body {
   border-color: var(--muted);
 }
 
+.mini-btn.voice-active {
+  color: var(--ok);
+  border-color: rgba(34, 197, 94, 0.5);
+}
+
+.mini-btn.voice-busy {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
 .main-area {
   display: flex;
   flex-direction: column;

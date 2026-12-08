@@ -23,6 +23,9 @@ const els = {
   activeTitle: document.getElementById("active-title"),
   modelBadge: document.getElementById("model-badge"),
   wsBadge: document.getElementById("ws-badge"),
+  voiceToggleBtn: document.getElementById("voice-toggle-btn"),
+  voiceTalkBtn: document.getElementById("voice-talk-btn"),
+  voiceStopBtn: document.getElementById("voice-stop-btn"),
 };
 
 function scrollToBottom() {
@@ -300,29 +303,67 @@ function connectWebSocket() {
       state.streamingText = "";
       appendMessage("error", data.message || "Request failed.");
       setBusy(false);
+      return;
+    }
+    if (data.type === "voice_state") {
+      renderVoiceState({ enabled: data.state !== "disabled", state: data.state });
+      return;
+    }
+    if (data.type === "voice_transcript" && data.text) {
+      await sendMessageText(data.text);
     }
   });
 }
 
-els.form.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const text = els.input.value.trim();
-  if (!text || state.busy || !state.ws || state.ws.readyState !== WebSocket.OPEN) {
+function renderVoiceState(info) {
+  const enabled = Boolean(info.enabled);
+  const voiceState = info.state || "disabled";
+  els.voiceToggleBtn.textContent = enabled ? `Voice: ${voiceState}` : "Voice: Off";
+  els.voiceToggleBtn.classList.toggle("voice-active", enabled && voiceState === "idle");
+  els.voiceToggleBtn.classList.toggle(
+    "voice-busy",
+    enabled && (voiceState === "listening" || voiceState === "speaking" || voiceState === "thinking")
+  );
+  els.voiceTalkBtn.classList.toggle("hidden", !enabled);
+  els.voiceStopBtn.classList.toggle("hidden", !enabled);
+}
+
+async function loadVoiceStatus() {
+  try {
+    const info = await apiJson("/api/voice/status");
+    renderVoiceState(info);
+  } catch {
+    renderVoiceState({ enabled: false, state: "disabled" });
+  }
+}
+
+async function sendMessageText(text) {
+  const trimmed = text.trim();
+  if (!trimmed || state.busy || !state.ws || state.ws.readyState !== WebSocket.OPEN) {
     return;
   }
   if (!state.conversationId) {
     await startNewConversation();
   }
-  appendMessage("user", text);
-  els.input.value = "";
+  appendMessage("user", trimmed);
   setBusy(true);
   state.ws.send(
     JSON.stringify({
       type: "chat",
       conversation_id: state.conversationId,
-      message: text,
+      message: trimmed,
     })
   );
+}
+
+els.form.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const text = els.input.value;
+  if (!text.trim()) {
+    return;
+  }
+  els.input.value = "";
+  await sendMessageText(text);
 });
 
 els.input.addEventListener("keydown", (e) => {
@@ -350,8 +391,36 @@ els.tabMemories.addEventListener("click", async () => {
   await loadMemories();
 });
 
+els.voiceToggleBtn.addEventListener("click", async () => {
+  const currentlyOn = !els.voiceTalkBtn.classList.contains("hidden");
+  try {
+    const info = await apiJson("/api/voice/toggle", {
+      method: "POST",
+      body: JSON.stringify({ enabled: !currentlyOn }),
+    });
+    renderVoiceState(info);
+  } catch (err) {
+    appendMessage("error", `Voice error: ${err.message}`);
+  }
+});
+
+els.voiceTalkBtn.addEventListener("click", async () => {
+  try {
+    const info = await apiJson("/api/voice/listen", { method: "POST" });
+    renderVoiceState(info);
+  } catch (err) {
+    appendMessage("error", `Voice error: ${err.message}`);
+  }
+});
+
+els.voiceStopBtn.addEventListener("click", async () => {
+  const info = await apiJson("/api/voice/stop", { method: "POST" });
+  renderVoiceState(info);
+});
+
 (async () => {
   await loadHealth();
+  await loadVoiceStatus();
   await loadConversations();
   connectWebSocket();
 })();

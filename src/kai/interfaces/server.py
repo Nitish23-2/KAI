@@ -27,6 +27,9 @@ from kai.tools.approvals import ApprovalManager
 from kai.tools.builtin import register_builtin_tools
 from kai.tools.registry import ApprovalRequest, ToolRegistry
 from kai.tools.windows import register_windows_tools
+from kai.voice.controller import VoiceController
+from kai.voice.tts import SentenceBuffer
+from kai.voice.types import VoiceState
 from kai.windows.config import WindowsConfigError, load_windows_config
 
 logger = logging.getLogger(__name__)
@@ -41,6 +44,10 @@ class ApprovalDecision(BaseModel):
     approved: bool
 
 
+class VoiceToggle(BaseModel):
+    enabled: bool
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -48,6 +55,7 @@ def create_app(
     registry: ToolRegistry | None = None,
     client: OllamaClient | None = None,
     approval_manager: ApprovalManager | None = None,
+    voice_controller: VoiceController | None = None,
 ) -> FastAPI:
     resolved_settings = settings or Settings.from_env()
     resolved_repo = repository or Repository(
@@ -77,12 +85,32 @@ def create_app(
         resolved_settings.max_tool_rounds,
     )
     approvals = approval_manager or ApprovalManager()
+    ws_clients: set[WebSocket] = set()
 
-    app = FastAPI(title="KAI Assistant", version="0.4.0")
+    async def broadcast(payload: dict[str, Any]) -> None:
+        for ws in list(ws_clients):
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                ws_clients.discard(ws)
+
+    async def on_voice_state(new_state: VoiceState) -> None:
+        await broadcast({"type": "voice_state", "state": new_state.value})
+
+    async def on_voice_transcript(transcript: str) -> None:
+        await broadcast({"type": "voice_transcript", "text": transcript})
+
+    voice = voice_controller or VoiceController(
+        on_state=on_voice_state,
+        on_transcript=on_voice_transcript,
+    )
+
+    app = FastAPI(title="KAI Assistant", version="0.5.0")
     app.state.repository = resolved_repo
     app.state.engine = engine
     app.state.approvals = approvals
     app.state.settings = resolved_settings
+    app.state.voice = voice
 
     @app.get("/api/health")
     async def health() -> dict[str, Any]:
@@ -161,9 +189,38 @@ def create_app(
             )
         return {"resolved": True, "approved": body.approved is True}
 
+    @app.get("/api/voice/status")
+    async def voice_status() -> dict[str, Any]:
+        return voice.status()
+
+    @app.post("/api/voice/toggle")
+    async def voice_toggle(body: VoiceToggle) -> dict[str, Any]:
+        if body.enabled:
+            try:
+                voice.start(asyncio.get_running_loop())
+            except RuntimeError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        else:
+            voice.disable()
+        return voice.status()
+
+    @app.post("/api/voice/listen")
+    async def voice_listen() -> dict[str, Any]:
+        try:
+            voice.trigger_listen()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return voice.status()
+
+    @app.post("/api/voice/stop")
+    async def voice_stop() -> dict[str, Any]:
+        voice.interrupt()
+        return voice.status()
+
     @app.websocket("/ws/chat")
     async def chat_websocket(websocket: WebSocket) -> None:
         await websocket.accept()
+        ws_clients.add(websocket)
         send_lock = asyncio.Lock()
         active_task: asyncio.Task[None] | None = None
 
@@ -175,13 +232,25 @@ def create_app(
             return await approvals.request_approval(request, notify=send_event)
 
         async def run_turn(conversation_id: str, message: str) -> None:
+            sentence_buffer = SentenceBuffer()
+
+            async def handle_event(event: dict[str, Any]) -> None:
+                await send_event(event)
+                if voice.enabled and event.get("type") == "token":
+                    for sentence in sentence_buffer.push(event.get("delta", "")):
+                        await asyncio.to_thread(voice.speak_text, sentence)
+
             try:
                 response_text = await engine.respond_stream(
                     conversation_id,
                     message,
                     confirm,
-                    on_event=send_event,
+                    on_event=handle_event,
                 )
+                if voice.enabled:
+                    tail = sentence_buffer.flush()
+                    if tail:
+                        await asyncio.to_thread(voice.speak_text, tail)
                 await send_event(
                     {
                         "type": "done",
@@ -230,6 +299,7 @@ def create_app(
                     run_turn(conversation_id, message)
                 )
         except WebSocketDisconnect:
+            ws_clients.discard(websocket)
             if active_task is not None and not active_task.done():
                 active_task.cancel()
 

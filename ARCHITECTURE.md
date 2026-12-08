@@ -23,6 +23,8 @@ Repository ---- SQLite conversations, messages, memories, FTS5 indexes
 - `interfaces/server.py` and `interfaces/web/`: local FastAPI + WebSocket
   service and desktop-style Web UI (`kai-ui`) with streaming responses,
   conversation/memory management, and async `ApprovalManager` cards.
+- `voice/`: optional local voice pipeline (`openWakeWord`, `faster-whisper`,
+  interruptible `Piper` TTS, and `VoiceController` state machine).
 - `ai/ollama.py`: communicates with Ollama's native chat API, checks model
   availability, and translates network/model errors into actionable messages.
 - `ai/engine.py`: supplies bounded recent history, relevant saved memories,
